@@ -102,6 +102,25 @@ import Testing
         #expect(!network.bodies.isEmpty)
     }
 
+    @Test("An answer that cannot be used is asked for again, once, with the reason")
+    func asksAgain() async throws {
+        let bad = Self.step("open_url", nil, "x-apple.systempreferences:com.apple.Game-Center")
+        let network = Network([bad, Self.step("cannot", nil, "There is no such pane.")])
+        let harness = try harness(network, local: "New Note")
+        _ = try await run(harness, "Open the Game Center settings")
+        #expect(network.bodies.count == 2)
+        #expect(network.bodies.first?.contains("could not be used") == false)
+        #expect(network.bodies.last?.contains("could not be used: open_url takes only a web address") == true)
+        #expect(clicks(harness).isEmpty)
+
+        let stubborn = Network([bad, bad, Self.step("click", 2)])
+        let other = try self.harness(stubborn, local: "New Note")
+        other.driver.submitRequest("Make me a note")
+        try await other.collector.waitUntil(timeout: 15) { _ in !self.clicks(other).isEmpty }
+        // This Mac took over after the second one.
+        #expect(clicks(other).first == "mouseDown 140,110")
+    }
+
     @Test("Nothing is sent while a password app is in front")
     func passwordApps() async throws {
         let network = Network([Self.step("click", 0)])

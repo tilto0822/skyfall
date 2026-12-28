@@ -4709,6 +4709,19 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         }
         var canLook = true
         func ask(_ suggestions: [String] = []) async throws -> CloudNextStep {
+            do {
+                return try await askOnce(suggestions)
+            } catch CloudError.unusable(let reason) where !active.cancelled.isSet {
+                // Told what was wrong with it, the model gives a better answer
+                // than the one on this Mac would. Once: a second one ends it.
+                let remark = goal.remark
+                defer { goal.remark = remark }
+                goal.remark = [remark, "Your last answer could not be used: \(reason). Choose a step that can be carried "
+                    + "out, or cannot if there is none."].compactMap { $0 }.joined(separator: " ")
+                return try await askOnce(suggestions)
+            }
+        }
+        func askOnce(_ suggestions: [String]) async throws -> CloudNextStep {
             report.calls += 1
             var step = try await planner.nextStep(goal, on: shown, suggestions: suggestions, canLook: canLook)
             if case .look = step.action {

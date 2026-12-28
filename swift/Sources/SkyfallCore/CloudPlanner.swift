@@ -252,7 +252,8 @@ private let cloudInstructions = """
     adds to what is there and does not press Return.
     - press: keys in `text`, such as "cmd+t", "return", "escape". Several plain keys are separated by spaces: "1 2 + 7 =".
     - open_app: bring the app named in `text` to the front, starting it if needed. Use its English name.
-    - open_url: open the address in `text` in the browser.
+    - open_url: open the web address in `text` in the browser. Only http and https: no address opens a pane of System \
+    Settings, a file or an app.
     - scroll: `text` is "up" or "down"; `element` is a control in the list to scroll, or null.
     - answer: the request is a question; `text` answers it from what you see, or from general knowledge.
     - look: get a picture of the window. For questions about its content, or when the control you need has no name here.
@@ -472,7 +473,7 @@ func readCloudStep(_ data: Data, choices: [Element], canLook: Bool, sawPicture: 
         let address = text.contains("://") ? text : "https://" + text
         guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
             url.host?.contains(".") == true
-        else { throw CloudError.unusable("no web address") }
+        else { throw CloudError.unusable("open_url takes only a web address, not \(text)") }
         action = .act([.openURL(url: address, browser: nil)])
     case "scroll":
         guard let direction = Direction(rawValue: text.lowercased()) else { throw CloudError.unusable("no direction") }
