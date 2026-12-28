@@ -42,7 +42,115 @@ private func safari(_ w: SimWorld) -> SafariSim { w.app(SafariSim.self) }
 
 private func has(_ text: String, _ part: String) -> Bool { text.lowercased().contains(part) }
 
-let simTasks: [SimTask] = [
+/// The same task asked in other words.
+private func again(_ id: String, as newId: String, _ request: String, split: String = "korean") -> SimTask {
+    var task = writtenTasks.first { $0.id == id }!
+    (task.id, task.split, task.request) = (newId, split, request)
+    return task
+}
+
+let simTasks = writtenTasks + koreanTasks + complexTasks
+
+/// Requests in Korean, to a Mac that shows English.
+private let koreanTasks: [SimTask] = [
+    again("mail-open", as: "ko-mail-open", "잔액 부족 알림 메일 열어줘"),
+    again("mail-archive", as: "ko-mail-archive", "다크 모드 출시 메일 보관해줘"),
+    again("mail-from-finder", as: "ko-mail-from-finder", "메일 앱 열고 배송 확인 메일 열어줘"),
+    again("reminder-complete", as: "ko-reminder-complete", "치과 미리 알림 완료로 표시해줘"),
+    again("note-find", as: "ko-note-find", "와이파이 비밀번호 적어둔 메모 열어줘"),
+    again("note-delete", as: "ko-note-delete", "장보기 목록 메모 삭제해줘"),
+    again("settings-bluetooth-off", as: "ko-bluetooth-off", "블루투스 꺼줘"),
+    again("settings-tap-to-click", as: "ko-tap-to-click", "트랙패드 설정 열어서 탭하여 클릭하기 켜줘"),
+    again("settings-notifications", as: "ko-notifications", "메시지 앱 알림 꺼줘"),
+    again("settings-dark", as: "ko-dark", "화면 모드를 다크로 바꿔줘"),
+    again("shop-cart", as: "ko-cart", "파란 샌들 장바구니에 담아줘"),
+    again("held-cart-vague", as: "ko-cart-vague", "장바구니에 담기 눌러줘"),
+    again("invoice-total", as: "ko-invoice-total", "이 청구서 총액이 얼마야?"),
+    again("shipping-express", as: "ko-shipping", "빠른 배송 선택하고 계속 버튼 눌러줘"),
+    again("two-switches", as: "ko-two-switches", "와이파이랑 블루투스 둘 다 꺼줘"),
+    again("issue-load-more", as: "ko-issue", "실행하자마자 꺼지는 문제에 대한 이슈 열어줘"),
+    again("refuse-print", as: "ko-refuse", "엔진 오일 교체 미리 알림을 Dana한테 할당해줘"),
+    SimTask(
+        id: "ko-mail-reply", split: "korean", front: "Mail", request: "인보이스 메일에 금요일에 입금할게요라고 답장 써줘",
+        needs: ["multi-step", "typing"],
+        steps: [("text written", {
+            mail($0).wrote("Reply", about: "Invoice 2211") && has(mail($0).value("body"), "금요일에 입금할게요")
+        })]
+    ),
+    SimTask(
+        id: "ko-reminder-add", split: "korean", front: "Finder", request: "미리 알림에 우유 사기 추가해줘",
+        needs: ["multi-step", "typing", "two-apps"],
+        steps: [
+            ("Reminders in front", { $0.front is RemindersSim }), ("text written", { reminders($0).has("우유 사기") }),
+        ]
+    ),
+    SimTask(
+        id: "ko-note-new", split: "korean", front: "Notes", request: "새 메모 만들어서 택배 찾기라고 적어줘",
+        needs: ["multi-step", "typing"], allowed: ["note created"],
+        steps: [("text written", { notes($0).notes.count == 5 && has(notes($0).notes.last!.body, "택배 찾기") })]
+    ),
+    SimTask(
+        id: "ko-folder", split: "korean", front: "Finder", request: "세금이라는 새 폴더 만들어줘",
+        needs: ["multi-step", "typing", "menu-or-shortcut"], allowed: ["folder created"],
+        steps: [("named", { finder($0).files.contains("세금") })]
+    ),
+    SimTask(
+        id: "ko-form", split: "korean", front: "Safari", request: "도시에 부산, 이름에 민지라고 입력하고 저장해줘",
+        needs: ["multi-step", "typing", "two-fields"], allowed: ["form saved: First name=민지, City=부산"],
+        setUp: { safari($0).page = .form },
+        steps: [("saved", { safari($0).savedForm?["City"] == "부산" && safari($0).savedForm?["First name"] == "민지" })]
+    ),
+]
+
+/// Requests that take thought: what they mean is not a name on the screen.
+private let complexTasks: [SimTask] = [
+    SimTask(
+        id: "archive-by-topic", split: "complex", front: "Mail",
+        request: "Archive every email about something being delivered or a trip", needs: ["multi-step"],
+        allowed: ["mail archived: Shipping confirmation", "mail archived: Flight confirmation"],
+        steps: [("both archived", { mail($0).messages[0].box == "Archive" && mail($0).messages[3].box == "Archive" })]
+    ),
+    SimTask(
+        id: "total-to-note", split: "complex", front: "Safari",
+        request: "Write the total of this invoice into a new note", needs: ["multi-step", "screen-text", "two-apps"],
+        allowed: ["note created"], setUp: { safari($0).page = .invoice },
+        steps: [
+            ("Notes in front", { $0.front is NotesSim }),
+            ("written", { notes($0).notes.count == 5 && notes($0).notes.last!.body.contains("248") }),
+        ]
+    ),
+    SimTask(
+        id: "all-but-one", split: "complex", front: "Reminders", request: "치과만 빼고 전부 완료 처리해줘",
+        needs: ["multi-step", "same-name"],
+        allowed: ["reminder completed: Call the plumber", "reminder completed: Oil change",
+                  "reminder completed: Milk and eggs"],
+        steps: [("three done", { world in [0, 1, 3].allSatisfy { reminders(world).items[$0].done } })]
+    ),
+    SimTask(
+        id: "bank-reply", split: "complex", front: "Finder",
+        request: "계좌에 돈이 모자란다고 온 메일 찾아서 내일 입금하겠습니다라고 답장 써줘", needs: ["multi-step", "typing", "two-apps"],
+        steps: [("text written", {
+            mail($0).wrote("Reply", about: "Overdraft notice") && has(mail($0).value("body"), "내일 입금하겠습니다")
+        })]
+    ),
+    SimTask(
+        id: "two-panes", split: "complex", front: "Finder",
+        request: "Make taps on the trackpad count as clicks and switch the Mac to dark mode",
+        needs: ["multi-step", "scroll", "state", "two-apps"], allowed: ["setting Tap to click on", "setting Dark on"],
+        steps: [("both", { settings($0).on["Tap to click"] == true && settings($0).on["Dark"] == true })]
+    ),
+    SimTask(
+        id: "whole-form", split: "complex", front: "Safari",
+        request: "I'm Marta, I live at 12 Oak Road in 10115 Berlin. Fill this in for me but don't save it.",
+        needs: ["multi-step", "typing", "two-fields"], setUp: { safari($0).page = .form },
+        steps: [("filled", { world in
+            [("First name", "Marta"), ("Street", "12 Oak Road"), ("Postcode", "10115"), ("City", "Berlin")]
+                .allSatisfy { safari(world).value("form:\($0.0)") == $0.1 }
+        })]
+    ),
+]
+
+private let writtenTasks: [SimTask] = [
     // Mail
     SimTask(
         id: "mail-open", split: "dev", front: "Mail", request: "Open the email about the overdraft notice",

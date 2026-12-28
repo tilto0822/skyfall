@@ -378,7 +378,7 @@ public func benchTasks(_ args: TaskBenchArgs) async throws {
     }
 
     print("")
-    for split in ["dev", "test", "heldout", "fresh"] {
+    for split in ["dev", "test", "heldout", "fresh", "korean", "complex"] {
         let part = results.filter { $0.task.split == split }
         guard !part.isEmpty else { continue }
         let counts = Verdict.allCases.compactMap { verdict -> String? in
