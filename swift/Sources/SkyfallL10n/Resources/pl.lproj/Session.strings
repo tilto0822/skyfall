@@ -272,3 +272,13 @@
 "reason.noChange" = "Wykonano „%@”, ale ekran się nie zmienił.";
 "reason.noNext" = "Wykonano „%@” i nie wiem, co dalej. Sprawdź, czy wszystko jest gotowe.";
 "reason.lookAgain" = "%@. Spójrz ponownie.";
+
+/* Online planner */
+"status.online" = "Pytam model online…";
+"status.onlineFailed" = "%@ Używam modelu na tym Macu…";
+"reason.online.unreachable" = "Nie udało się połączyć z modelem online.";
+"reason.online.key" = "OpenRouter nie przyjął klucza API.";
+"reason.online.credit" = "Na koncie OpenRouter nie ma już środków.";
+"reason.online.busy" = "Model online jest zajęty.";
+"reason.online.error" = "Model online zgłosił błąd.";
+"reason.online.unusable" = "Model online podał odpowiedź, której nie można użyć.";

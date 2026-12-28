@@ -52,7 +52,7 @@ struct SessionDisplay {
         "status.reopen", "status.putBack", "status.voiceLoading", "status.appleSpeech",
         "status.answering", "status.password", "status.name", "status.target", "status.noAction",
         "status.tap", "status.mouse", "status.noAnswer", "status.timeout", "status.acting",
-        "status.continue", "status.screen", "status.organize", "status.understand", "status.review",
+        "status.continue", "status.screen", "status.online", "status.organize", "status.understand", "status.review",
         "proposal.press", "proposal.type", "proposal.down", "proposal.up", "proposal.draw",
         "proposal.open", "proposal.point", "proposal.highlight", "proposal.click",
         "live.click", "live.choose", "live.press", "live.type", "live.down", "live.up", "live.draw",
@@ -65,6 +65,7 @@ struct SessionDisplay {
     ])
     private static let explanations = Phrases([
         "status.paused", "status.retry", "status.stopReason", "proposal.decline", "question.changed", "reason.lookAgain",
+        "status.onlineFailed",
     ])
     private static let reasons = Phrases([
         "reason.typing", "reason.takeover", "reason.mouse", "reason.front", "reason.draw",
@@ -75,7 +76,8 @@ struct SessionDisplay {
         "reason.offscreen", "reason.command", "reason.line", "reason.open", "reason.find",
         "reason.activate", "reason.screen", "reason.model", "reason.plan", "reason.explore",
         "reason.stuck", "reason.denied", "reason.secure", "reason.noField", "reason.noChange",
-        "reason.noNext",
+        "reason.noNext", "reason.online.unreachable", "reason.online.key", "reason.online.credit",
+        "reason.online.busy", "reason.online.error", "reason.online.unusable",
     ])
     private static let questions = Phrases(["question.yesNo", "question.unsure", "question.limit"])
     private static let steps = Phrases([

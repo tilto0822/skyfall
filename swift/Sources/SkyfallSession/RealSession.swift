@@ -121,6 +121,13 @@ final class ActiveRequest: @unchecked Sendable {
     /// A preview-only request (the onboarding practice request) shows the
     /// proposed action and completes without executing it, whatever the acting policy.
     let previewOnly: Bool
+    /// What was said just before this request, for the online planner.
+    var before: String?
+    var cloudNotes: [String] = []
+    /// What kind of control each finished click was on, by its line in the history.
+    var clickedRoles: [String: String] = [:]
+    /// The controls at the last step planned online.
+    var cloudSeen: (pid: Int32, names: [String])?
     /// The question this request answers by choosing a control.
     let choice: PendingChoice?
     /// Where the mouse was when this was asked; nil when it does not matter.
@@ -313,7 +320,7 @@ private func liveActionSignature(_ action: PlannedAction) -> String {
 /// Steps that are meant to be repeated once the screen has moved on: paging
 /// and moving the selection. Anything else done twice may toggle back or
 /// buy a second one.
-private func isRepeatableStep(_ action: PlannedAction) -> Bool {
+func isRepeatableStep(_ action: PlannedAction) -> Bool {
     switch action {
     case .scroll: return true
     case .press(let combo):
@@ -337,7 +344,7 @@ private func isCharacterKey(_ action: PlannedAction?) -> Bool {
 }
 
 /// One line of live-loop history for the next decide prompt.
-private func livePerformedSummary(_ action: PlannedAction) -> String {
+func livePerformedSummary(_ action: PlannedAction) -> String {
     switch action {
     case .click(let element, _, _):
         return "click \(element.label)" + (element.context.map { " (\($0))" } ?? "") + switchNote(element)
@@ -406,6 +413,25 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     private let treeFreshness = TreeFreshness()
     /// Reuses the grounding of an unchanged screenshot.
     private let visionCache = VisionCache()
+    /// The online planner while the person has it turned on; nil plans on
+    /// this Mac alone. See CloudSteps.swift.
+    public var cloudPlanner: CloudPlanner? {
+        get { withLock { cloudPlannerValue } }
+        set { withLock { cloudPlannerValue = newValue } }
+    }
+    private var cloudPlannerValue: CloudPlanner?
+    private var cloudWarmedAtMs: Double = -.infinity
+    /// Compare each online answer with the one of this Mac (off in the bench only).
+    public var comparesCloudSteps = true
+    /// How long this Mac's own answer may take, from the start of the step.
+    /// Without it the online answer stands alone.
+    public var localOpinionMs: Double = 900
+    /// After this long there is no time to ask the online model again.
+    public var secondLookMs: Double = 1000
+    /// Bench and log: what became of each step planned online.
+    public var cloudStepReported: (@Sendable (CloudStepReport) -> Void)?
+    /// The last question to the person: the next request may be its answer.
+    private var lastQuestion: (request: String, question: String, atMs: Double)?
     /// One user of the model at a time: a cascade is several calls that share
     /// the engine's prepared sessions, so a background prefill or a
     /// speculative decide must not run in between.
@@ -455,6 +481,8 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     public var liveURLOpener: (@Sendable (URL, AppRef?) -> Bool)?
     /// Tests/bench: the focused field of the injected screen.
     public var focusedFieldProvider: (@Sendable () -> FocusedField?)?
+    /// Tests/bench: what the text fields of the injected screen hold.
+    public var fieldTextsProvider: (@Sendable ([Element]) -> [Int: String])?
     /// Tests: whether macOS shows a password or permission prompt.
     public var systemPromptProvider: (@Sendable () -> Bool)?
     /// Tests: called right after one action posts, before settle waiting.
@@ -934,6 +962,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     /// Off while a request is typed. A question Skyfall asked stays open: the
     /// typed text may be its answer.
     public func muteForTyping() {
+        warmCloud()
         setMicEnabled(false, keepingQuestion: true)
     }
 
@@ -1509,6 +1538,11 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         let text = Self.settledRequest(spoken)
         let normalized = SkyfallVoice.normalizeText(text)
         guard !normalized.isEmpty else { return }
+        // Half a sentence is not sent anywhere; the connection is made ready.
+        if cloudPlanner != nil {
+            warmCloud()
+            return
+        }
         // Never speculate on filler-only partials (round 10b item 1).
         guard !RequestGate.isFiller(text) else { return }
         // What is under the mouse is read once, when the request is made.
@@ -2068,6 +2102,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             send(.statusText("Say the name next to the one you mean."))
         } else if yes, let proposal {
             submit("click \(proposal.label)", previewOnly: false, asWritten: true, agent: nil, accepting: proposal)
+        } else if yes, cloudPlanner != nil {
+            // The online planner is told what was asked.
+            submitRequest("Yes", asWritten: true)
         } else {
             let reply = yes
                 ? "Say the whole request again, for example \u{201C}open Safari\u{201D}."
@@ -2092,6 +2129,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     private func noteQuestion(_ question: String, element: Element?, goal: String, history: [String]) {
         withLock {
             questionAskedMs = uptimeMs()
+            lastQuestion = (goal, question, uptimeMs())
             pendingAsk = question
             pendingProposal = element.flatMap { control in
                 guard question.hasPrefix("Did you mean \(control.label)?") else { return nil }
@@ -2525,6 +2563,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         var frontAppNameForContext: String?
         var precomputed: SpeculativeResult?
         var discardedDecision: Decision?
+        /// Set when the online planner chose the step.
+        var cloudStep: CloudNextStep?
+        active.before = saidBefore(active)
         if let speculative {
             if active.choice == nil,
                 speculative.normalizedText == SkyfallVoice.normalizeText(active.info.text) {
@@ -2586,6 +2627,10 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 decision = pointed
             } else if let choice = active.choice {
                 decision = decideChoice(choice, answer: active.info.text, elements: elements)
+            } else if let step = await firstCloudStep(active, target: target, elements: elements, frontApp: frontApp) {
+                if checkCancelled() { return }
+                cloudStep = step
+                decision = step.decision(for: active.goal)
             } else {
                 do {
                     decision = try await decide(
@@ -2634,7 +2679,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         // gets to look for a first step before the person is asked.
         // "Where is Recents" that found none, or several, stays a question:
         // the planner can only act, and would click what was to be shown.
-        if canAct, !active.previewOnly, active.choice == nil, !decision.isPointed,
+        if canAct, !active.previewOnly, active.choice == nil, !decision.isPointed, cloudStep == nil,
             !asksOnlyWhere(active.info.text),
             let step = await firstPlannedStep(active, after: decision, target: target) {
             decision = step
@@ -2738,8 +2783,8 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 $0.expectedPid = target.pid
                 $0.actionCount = 0
                 $0.currentTaskText = active.goal
-                $0.continuationText = continuationRemainder(decision)
-                $0.screenFollowUp = decision.stage != .rule || decision.isFirstPart
+                $0.continuationText = cloudStep == nil ? continuationRemainder(decision) : nil
+                $0.screenFollowUp = cloudStep.map { !$0.isLast } ?? (decision.stage != .rule || decision.isFirstPart)
                 $0.performedSummaries = active.choice?.history ?? []
                 $0.lastActionSignature = nil
                 $0.lastAction = nil
@@ -3624,6 +3669,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 $0.actionCount += 1
                 // A refused step was not done.
                 if result.ok || active.agent == nil { $0.performedSummaries.append(livePerformedSummary(action)) }
+                if case .click(let element, _, _) = action {
+                    $0.clickedRoles[livePerformedSummary(action)] = roleWords(element.role)
+                }
                 $0.lastActionSignature = liveActionSignature(action)
                 $0.lastAction = action
                 $0.lastStepChanged = nil
@@ -4476,6 +4524,13 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         guard let screen = await liveScreenNow(active) else {
             return .blocked("I could not read the screen.")
         }
+        return await planLiveStep(active, goal: goal, history: history, threshold: threshold, screen: screen)
+    }
+
+    private func planLiveStep(
+        _ active: ActiveRequest, goal: String, history: [String], threshold: Double? = nil,
+        screen: (target: TargetInfo, elements: [Element])
+    ) async -> LiveNextStep {
         guard let model = await readyModel() else {
             return .blocked("The model is not available.")
         }
@@ -4538,6 +4593,254 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         }
     }
 
+    // MARK: The online planner
+
+    /// Whether this step may be planned online. An agent's steps, password
+    /// apps and anything under a password prompt stay on this Mac.
+    private func usableCloud(_ active: ActiveRequest, target: TargetInfo) -> CloudPlanner? {
+        guard let planner = cloudPlanner, active.agent == nil, !active.previewOnly,
+            !keepsSecrets(name: target.appName, bundleId: bundleIdentifier(pid: target.pid)), !isSystemPromptShowing(),
+            // The online model can act, but not point: it would click what was to be shown.
+            !asksOnlyWhere(active.info.text), Language.pointTarget(withoutPoliteOpening(active.info.text)) == nil
+        else { return nil }
+        return planner
+    }
+
+    /// Have a connection open when the request is ready.
+    private func warmCloud() {
+        let planner = withLock { () -> CloudPlanner? in
+            guard uptimeMs() - cloudWarmedAtMs > 20_000 else { return nil }
+            cloudWarmedAtMs = uptimeMs()
+            return cloudPlannerValue
+        }
+        planner?.warmUp()
+    }
+
+    /// What the person may be referring to: a question of ours, or the last request.
+    private func saidBefore(_ active: ActiveRequest) -> String? {
+        let asked = withLock { () -> (request: String, question: String, atMs: Double)? in
+            defer { lastQuestion = nil }
+            return lastQuestion
+        }
+        guard cloudPlanner != nil else { return nil }
+        if let asked, uptimeMs() - asked.atMs < FOLLOW_UP_WINDOW_MS {
+            return "the person asked \u{201C}\(asked.request)\u{201D} and you asked back \u{201C}\(asked.question)\u{201D} "
+                + "If the request below answers that, do what they asked first."
+        }
+        return currentFollowUpContext().map {
+            "the person asked \u{201C}\($0.task)\u{201D}. That is over; it only helps to understand words like \u{201C}it\u{201D}."
+        }
+    }
+
+    private func firstCloudStep(
+        _ active: ActiveRequest, target: TargetInfo, elements: [Element], frontApp: FrontAppInfo?
+    ) async -> CloudNextStep? {
+        guard let planner = usableCloud(active, target: target) else { return nil }
+        active.withLock {
+            $0.expectedAppName = target.appName
+            $0.expectedPid = target.pid
+        }
+        return await cloudNextStep(
+            active, planner: planner, goal: CloudGoal(request: active.info.text, before: active.before),
+            screen: (target, elements)
+        ) { [weak self] in
+            guard let self else { return nil }
+            var timings = Timings()
+            let decision = try? await decide(
+                active.info.text, elements: elements, frontApp: frontApp, pid: target.pid, noVision: true,
+                followUp: currentFollowUpContext(), timings: &timings
+            )
+            return decision.map { .act($0) }
+        }
+    }
+
+    private func followingCloudStep(_ active: ActiveRequest, history: [String], changed: Bool?) async -> CloudNextStep? {
+        guard cloudPlanner != nil, let screen = await liveScreenNow(active),
+            let planner = usableCloud(active, target: screen.target)
+        else { return nil }
+        let goal = active.goal
+        return await cloudNextStep(
+            active, planner: planner,
+            goal: CloudGoal(request: goal, done: history, lastStepChanged: changed, before: active.before), screen: screen
+        ) { [weak self] in
+            await self?.planLiveStep(active, goal: goal, history: history, screen: screen)
+        }
+    }
+
+    /// The online model and this Mac answer side by side. If they differ, the
+    /// online model settles it with both answers in view; if it then says a
+    /// third thing, the person is asked about that step. nil when the online model gave no usable answer: then
+    /// this Mac plans alone.
+    private func cloudNextStep(
+        _ active: ActiveRequest, planner: CloudPlanner, goal: CloudGoal, screen: (target: TargetInfo, elements: [Element]),
+        local: @escaping @Sendable () async -> LiveNextStep?
+    ) async -> CloudNextStep? {
+        let started = LiveClock.nowMs()
+        send(.statusText("Asking the online model…"))
+        let opinion = LocalOpinion()
+        if comparesCloudSteps {
+            Task.detached(priority: .userInitiated) { opinion.set(await local()) }
+        }
+        let live = screenProbeOverride == nil && treeFileOverride == nil
+        var shown = CloudScreen(
+            appName: screen.target.appName, windowTitle: screen.target.location, elements: screen.elements,
+            menus: menuCommands(pid: pid_t(screen.target.pid)).filter(\.enabled),
+            focused: focusedFieldProvider.map { $0() } ?? (live ? focusedField() : nil)
+        )
+        shown.fieldTexts = fieldTextsProvider.map { $0(shown.elements) } ?? (live ? fieldTexts(shown.elements) : [:])
+        var goal = goal
+        let names = shown.elements.map(\.label)
+        let history = goal.done
+        active.withLock { active in
+            goal.notes = active.cloudNotes
+            // A click on the row "Wi-Fi" is not one on the switch "Wi-Fi".
+            goal.done = history.map { step in active.clickedRoles[step].map { "\(step), a \($0)" } ?? step }
+            if let seen = active.cloudSeen, seen.pid == screen.target.pid, !goal.done.isEmpty {
+                goal.gone = seen.names.filter { !names.contains($0) }
+                goal.appeared = names.filter { !seen.names.contains($0) }
+            }
+            active.cloudSeen = (screen.target.pid, names)
+        }
+        var report = CloudStepReport()
+        defer {
+            report.totalMs = LiveClock.nowMs() - started
+            cloudStepReported?(report)
+            vadDebugLog("online step: \(report.line)")
+        }
+        var canLook = true
+        func ask(_ suggestions: [String] = []) async throws -> CloudNextStep {
+            report.calls += 1
+            var step = try await planner.nextStep(goal, on: shown, suggestions: suggestions, canLook: canLook)
+            if case .look = step.action {
+                canLook = false
+                shown.picture = await picture(of: screen.target)
+                report.calls += 1
+                step = try await planner.nextStep(goal, on: shown, suggestions: suggestions, canLook: false)
+            }
+            if let note = step.note {
+                active.withLock { if !$0.cloudNotes.contains(note) { $0.cloudNotes = $0.cloudNotes.suffix(5) + [note] } }
+            }
+            return proposal(step, active: active, goal: goal, screen: shown, target: screen.target)
+        }
+        do {
+            var step = try await ask()
+            // Seeing no difference, the model may want to do the same again.
+            let times = history.count { step.repeatsStep($0) }
+            if goal.lastStepChanged != false, let last = history.last, step.repeatsStep(last) {
+                goal.remark = "You were about to do \u{201C}\(last)\u{201D} again, which was the last step and worked. "
+                    + "Choose done if no part is open, or the step that comes next."
+                step = try await ask()
+            } else if times >= 2 {
+                goal.remark = "You were about to do \u{201C}\(step.summary)\u{201D}, which you did \(times) times already without "
+                    + "getting there. Choose another way, or cannot if there is none."
+                step = try await ask()
+            }
+            // Selecting a row is easily taken for turning its switch.
+            if step.isDone, let last = history.last, goal.done.last == "\(last), a \(roleWords("AXRow"))",
+                let toggle = shown.elements.first(where: { $0.on != nil && "click \($0.label)" == last }) {
+                goal.remark = "You were about to choose done. The last step only selected the row \u{201C}\(toggle.label)\u{201D}: "
+                    + "the switch in it is \(toggle.on == true ? "on" : "off"). Choose done only if that is as asked."
+                step = try await ask()
+            }
+            report.firstMs = LiveClock.nowMs() - started
+            report.online = step.summary
+            report.p = step.p
+            while !opinion.isReady, comparesCloudSteps, LiveClock.nowMs() - started < localOpinionMs, !active.cancelled.isSet {
+                try? await Task.sleep(nanoseconds: 5_000_000)
+            }
+            guard let other = opinion.value.flatMap(CloudNextStep.init(local:)) else {
+                report.outcome = .alone
+                step.askWhenUnsure()
+                return step
+            }
+            report.local = other.summary
+            if step.isSame(as: other) {
+                report.outcome = .agreed
+                return step.agreed(with: other)
+            }
+            // Sure of a step, it was right and this Mac was not; "done" is
+            // where being sure says little. And a step has to come in time.
+            if (step.p ?? 0) >= 0.95 && !step.isDone || LiveClock.nowMs() - started > secondLookMs {
+                report.outcome = .kept
+                step.askWhenUnsure()
+                return step
+            }
+            let settled = try await ask([other.summary, step.summary])
+            if settled.isSame(as: step) {
+                report.outcome = .kept
+                step.askWhenUnsure()
+                return step
+            }
+            if settled.isSame(as: other) {
+                report.outcome = .switched
+                return settled.agreed(with: other)
+            }
+            report.outcome = .unsettled
+            report.settled = settled.summary
+            return settled.confirmed()
+        } catch {
+            let reason = (error as? CloudError)?.reason ?? CloudError.unreachable("").reason
+            report.outcome = .failed
+            report.settled = "\(error)"
+            send(.statusText("\(reason) Using the model on this Mac…"))
+            return nil
+        }
+    }
+
+    private func picture(of target: TargetInfo) async -> Data? {
+        if let visionImageOverride {
+            return NSImage(contentsOf: visionImageOverride)?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?
+                .representation(using: .jpeg, properties: [.compressionFactor: 0.8])
+        }
+        return await windowPicture(pid: pid_t(target.pid))
+    }
+
+    /// The online step under this Mac's rules.
+    private func proposal(
+        _ step: CloudStep, active: ActiveRequest, goal: CloudGoal, screen: CloudScreen, target: TargetInfo
+    ) -> CloudNextStep {
+        let said = goal.request + " " + (goal.before ?? "")
+        func act(_ actions: [PlannedAction], on element: Element? = nil, confirm: Bool = false) -> CloudNextStep {
+            CloudNextStep(next: .act(Decision(
+                task: goal.request, stage: .model, element: element, p: step.p, needsConfirmation: confirm, actions: actions
+            )), isLast: step.isLast, p: step.p)
+        }
+        switch step.action {
+        case .done: return CloudNextStep(next: .complete, isLast: true, p: step.p)
+        case .look: return CloudNextStep(next: .blocked("I can't see the window."), isLast: true, p: step.p)
+        case .clickPicture(let x, let y, let name):
+            let frame = visionImageOverride != nil ? CGRect(x: 0, y: 0, width: 1440, height: 900)
+                : workingWindowFrame(pid: pid_t(target.pid))
+            guard let frame else { return CloudNextStep(next: .blocked("I can't find the window."), isLast: true, p: step.p) }
+            // Nothing says what is at that place: the person looks first.
+            return act([.clickPoint(x: frame.minX + x * frame.width, y: frame.minY + y * frame.height, target: name)], confirm: true)
+        case .act(let actions):
+            switch actions.first {
+            case .click(let element, _, _)?:
+                return act(actions, on: element, confirm: !requestNamesElement(task: said, element: element)
+                    && (isHighRisk(element) || givesPermission(element)))
+            case .type(let text, let into)?:
+                if isDeniedTypedText(text) {
+                    return CloudNextStep(next: .blocked("I won't type that command."), isLast: true, p: step.p)
+                }
+                let focused = screen.focused
+                if into.map({ isSecret($0) || isSecretField($0.label) }) ?? (focused?.secure == true) {
+                    return CloudNextStep(next: .blocked("Type passwords yourself."), isLast: true, p: step.p)
+                }
+                let field = into ?? (focused?.isTextInput == true
+                    ? nil : typingField(goal: goal.request, elements: screen.elements, active: active))
+                if field == nil, focused?.isTextInput != true {
+                    return CloudNextStep(next: .blocked("I don't see a field to type in."), isLast: true, p: step.p)
+                }
+                return act([.type(text: text, into: field)], on: field, confirm: !isFromRequest(text, request: said))
+            case .openURL(let url, _)?:
+                return act(actions, confirm: carriesMore(url, than: said))
+            default:
+                return act(actions)
+            }
+        }
+    }
+
     /// A first step from the planner when the cascade found none; nil keeps
     /// the cascade's own answer.
     private func firstPlannedStep(
@@ -4593,8 +4896,11 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         let lastStep = snapshot.history.last ?? "the last step"
         send(.statusText("Looking at the screen…"))
         let next: LiveNextStep
+        var isLast = false
         if let provider = screenFollowUpProvider {
             next = await provider(snapshot.goal, snapshot.history)
+        } else if let step = await followingCloudStep(active, history: snapshot.history, changed: snapshot.changed) {
+            (next, isLast) = (step.next, step.isLast)
         } else {
             next = await planLiveStep(active, goal: snapshot.goal, history: snapshot.history)
         }
@@ -4637,7 +4943,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         default:
             break
         }
-        if let last = snapshot.last, liveActionSignature(first) == last,
+        // "Mark as completed" beside another row is another step.
+        let isOther = first.beside != nil && first.beside != active.withLock({ $0.lastAction })?.beside
+        if let last = snapshot.last, liveActionSignature(first) == last, !isOther,
             !isRepeatableStep(first) || snapshot.changed == false {
             return .blocked(
                 "I did \u{201C}\(lastStep)\u{201D} and can't tell what comes next. Check whether it is finished."
@@ -4648,7 +4956,8 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             $0.planIndex = 0
             $0.decision = decision
             $0.currentTaskText = snapshot.goal
-            $0.continuationText = continuationRemainder(decision)
+            $0.continuationText = isLast ? nil : continuationRemainder(decision)
+            if isLast { $0.screenFollowUp = false }
             $0.approvedIndex = nil
             // Opening an app is only ever flagged for a later step, and that
             // step asks for itself.
