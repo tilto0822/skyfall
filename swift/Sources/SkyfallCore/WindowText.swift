@@ -327,7 +327,7 @@ public func agentListing(
 }
 
 /// "AXPopUpButton" as "pop up button".
-func roleWords(_ role: String) -> String {
+public func roleWords(_ role: String) -> String {
     var words = ""
     for character in role.hasPrefix("AX") ? role.dropFirst(2) : role[...] {
         if character.isUppercase, !words.isEmpty { words.append(" ") }

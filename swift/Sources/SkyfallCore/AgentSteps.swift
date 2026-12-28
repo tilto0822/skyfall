@@ -15,7 +15,7 @@ private let refusals: Set<String> = ["don", "dont", "don't", "don\u{2019}t", "no
 
 /// True for a button that gives a permission or agrees to something. Whether
 /// it is about cookies or the camera, its name does not say.
-func givesPermission(_ element: Element) -> Bool {
+public func givesPermission(_ element: Element) -> Bool {
     guard element.role != "AXStaticText", element.on != true else { return false }
     let label = words(element.label)
     // Longer names are titles of rows and cards.

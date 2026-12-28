@@ -254,7 +254,7 @@ public struct ActArgs {
 }
 
 /// The frontmost app as the instant layer and the router see it.
-public struct FrontAppInfo {
+public struct FrontAppInfo: Sendable {
     public var name: String
     public var bundleId: String?
 
