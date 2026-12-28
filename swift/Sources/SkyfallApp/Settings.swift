@@ -54,7 +54,7 @@ enum SettingsTab: String, CaseIterable {
         case .voice: return 750
         case .agents: return 640
         case .privacy: return 270
-        case .models: return 430
+        case .models: return 660
         case .about: return 410
         }
     }
@@ -190,6 +190,11 @@ final class SettingsController {
     var agents = AgentSettings.load() {
         didSet { agents.save() }
     }
+    var onlinePlanner = OnlinePlannerSettings.load() {
+        didSet { onlinePlanner.save() }
+    }
+    /// Also when the key changed.
+    var onOnlinePlannerChange: (() -> Void)?
     let agentsModel: AgentsModel
     var policy: ActingPolicy = LiveSettings().policy
     var demoMode = false
@@ -425,6 +430,12 @@ final class SettingsController {
                 self.onFasterAnswersChange?()
                 self.refresh()
             }),
+            onlinePlanner: Binding(get: { self.onlinePlanner }, set: {
+                self.onlinePlanner = $0
+                self.onOnlinePlannerChange?()
+                self.refresh()
+            }),
+            onOnlineKeyChange: { [weak self] in self?.onOnlinePlannerChange?() },
             lastActionMs: lastActionMs,
             medianActionMs: medianActionMs,
             demoMode: demoMode,
@@ -487,6 +498,8 @@ private struct SettingsPane: View {
     @Binding var voiceEngine: VoiceEngineKind
     @Binding var modelGroup: ModelGroup
     @Binding var fasterAnswers: Bool
+    @Binding var onlinePlanner: OnlinePlannerSettings
+    let onOnlineKeyChange: () -> Void
     let lastActionMs: Double?
     let medianActionMs: Double?
     let demoMode: Bool
@@ -763,7 +776,10 @@ private struct SettingsPane: View {
                 Text(l10n.string("models.demo", table: .settings)).foregroundStyle(.secondary)
             }
         }
-        if library == nil || modelGroup == .language { performance }
+        if library == nil || modelGroup == .language {
+            OnlinePlannerSection(settings: $onlinePlanner, onKeyChange: onOnlineKeyChange)
+            performance
+        }
     }
 
     private var performance: some View {

@@ -491,3 +491,17 @@
 "shortcuts.control" = "⌃Spacja";
 "shortcuts.controlShift" = "⌃⇧Spacja";
 "shortcuts.unavailable" = "Skyfall: skrót do wpisywania poleceń jest niedostępny";
+
+/* OnlinePlanner */
+"online.check" = "Sprawdź";
+"online.detail" = "Gdy ta opcja jest włączona, Twoje polecenia i zawartość okna, w którym pracujesz (nazwy elementów, tekst w polach, a czasem obraz), są wysyłane do OpenRouter i firmy, która udostępnia model. Używane są tylko firmy, które deklarują, że nie trenują na tych danych. W przypadku modeli Claude mogą je przez pewien czas przechowywać; w przypadku innych deklarują, że niczego nie przechowują. Pola haseł, aplikacje do haseł, Twój głos i kroki agentów kodujących nigdy nie są wysyłane. Ten Mac planuje ten sam krok dla porównania, przejmuje zadanie, gdy model jest nieosiągalny, i nadal pyta Cię przed ryzykownymi krokami.";
+"online.key" = "Klucz API OpenRouter";
+"online.key.failed" = "Pęk kluczy nie mógł zapisać lub odczytać klucza.";
+"online.key.good" = "OpenRouter przyjmuje klucz.";
+"online.key.missing" = "Bez klucza wszystko nadal jest planowane na tym Macu.";
+"online.key.save" = "Zapisz";
+"online.key.saved" = "W Twoim pęku kluczy";
+"online.model" = "Model";
+"online.title" = "Planowanie online";
+"online.use" = "Planuj kroki za pomocą modelu online";
+"online.use.detail" = "Lepiej radzi sobie z innymi językami i dłuższymi poleceniami. Wymaga własnego klucza OpenRouter.";

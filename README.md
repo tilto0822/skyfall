@@ -58,20 +58,21 @@ uses Parakeet TDT with Silero VAD, or Apple's SpeechAnalyzer.
 
 | Private by default | Review before action | Voice or text |
 | --- | --- | --- |
-| Screen frames, prompts, transcripts, and logs stay on this Mac. | Asks before it acts in an app; irreversible actions always ask first. | Use the menu bar, with optional on-device speech input. |
+| Screen frames, prompts, transcripts, and logs stay on this Mac, unless you turn on the online planner. | Asks before it acts in an app; irreversible actions always ask first. | Use the menu bar, with optional on-device speech input. |
 
 ## Design goals
 
 - Run planning and screen understanding through models installed on this Mac;
-  reject hosted inference.
+  hosted inference is off unless you turn on the [online planner](#online-planner).
 - Keep screen frames, prompts, transcripts and action logs on the Mac.
-- Never call a hosted model API or accept a non-loopback inference endpoint.
+- Call no hosted model API while the online planner is off, which is the default.
 - Ask before acting: no mouse or keyboard event reaches an app the user has
   not allowed, and only a physical click or a spoken yes allows one.
 - Keep a global stop shortcut, and confirm irreversible actions.
 
 Model downloads may use the internet. Once downloaded, inference is local, and
-Skyfall itself never sends model inputs to a hosted service.
+Skyfall itself sends model inputs to a hosted service only while the online
+planner is on.
 
 ## How it works
 
@@ -79,7 +80,7 @@ Skyfall itself never sends model inputs to a hosted service.
   <img src="docs/images/how-it-works.png" alt="The loop of a request. Skyfall reads the screen, then finds one action in the quickest way that works: instant rules, Gemma deciding what kind of step it is, Gemma picking the element, or a look at a screenshot. It asks whether it may act in the app, checks the target again, acts, waits for the screen to settle and reads it again while something is left to do. A request ends as done, shown, replied or stopped" width="900">
 </p>
 
-Everything in the drawing runs on your Mac. Rules answer what they can before
+Everything in the drawing runs on your Mac, unless you turn on the online planner. Rules answer what they can before
 the model is asked. The first time Skyfall wants to act in an app, it asks: Allow
 Once, Always Allow or Just Show Me. After each action it looks at the screen again
 and plans the next step, until the request is finished.
@@ -422,6 +423,30 @@ on a stable partial that already completes the request, before the 300 ms
 silence threshold (`--early-endpoint`); the app does not. When the voice models are missing or the default
 input is digitally silent, the bar names the missing part or the input device
 and points to Settings › Models or Sound settings.
+
+## Online planner
+
+Off by default. Turn it on in Settings › Models with your own OpenRouter key, which
+is kept in your login keychain. Skyfall then asks a larger model
+(`anthropic/claude-sonnet-5.6`, or another one you name) for each next step. It
+is much better with languages other than English and with requests of several parts.
+
+- **How a step is settled.** The online model and this Mac plan the same step without
+  seeing each other's answer. If they agree, that is the step. If they differ and the
+  online model is not sure, it is asked once more with both answers in view; if it then
+  says a third thing, you are asked before that step. If this Mac has no answer in time,
+  the online answer is used. When the online model can't be reached, this Mac plans alone.
+- **What is sent.** Your request, the steps done, and what is in the window you work in:
+  app and window name, names and places of controls, menu commands, the text in fields,
+  and a picture of the window when the names are not enough. Requests go only to
+  providers that OpenRouter lists as not training on them and, except with Claude
+  models (`anthropic/…`), as keeping nothing.
+- **What is not sent.** The content of password fields, anything while a password app is
+  in front or macOS asks for a password, your voice, and the steps of coding agents. A
+  picture is not filtered: it shows what the window shows.
+- **What stays the same.** Its answer is only a proposal. Allowed and blocked apps, risky
+  steps, passwords and "stop" are handled on this Mac, and you are also asked before
+  Skyfall types text or opens an address with details that were not in your request.
 
 ## Agents
 

@@ -491,3 +491,17 @@
 "shortcuts.control" = "⌃空格键";
 "shortcuts.controlShift" = "⌃⇧空格键";
 "shortcuts.unavailable" = "Skyfall 无法使用输入请求的快捷键";
+
+/* OnlinePlanner */
+"online.check" = "检查";
+"online.detail" = "开启后，你的请求以及当前窗口中的内容（控件名称、文本栏中的文字，有时还包括图片）会发送给 OpenRouter 和运行该模型的公司。只使用声明不会将其用于训练的公司。使用 Claude 模型时，这些公司可能会保留一段时间；使用其他模型时，它们声明不保留任何数据。密码栏、密码 App、你的语音以及编程智能体的步骤绝不会发送。这台 Mac 会规划同一步骤以作比较，在无法连接模型时接手，并且仍会在有风险的步骤之前询问你。";
+"online.key" = "OpenRouter API 密钥";
+"online.key.failed" = "钥匙串无法存储或读取密钥。";
+"online.key.good" = "OpenRouter 接受此密钥。";
+"online.key.missing" = "没有密钥时，所有步骤仍在这台 Mac 上规划。";
+"online.key.save" = "存储";
+"online.key.saved" = "已存入钥匙串";
+"online.model" = "模型";
+"online.title" = "在线规划";
+"online.use" = "使用在线模型规划步骤";
+"online.use.detail" = "更擅长处理其他语言和较长的请求。需要你自己的 OpenRouter 密钥。";

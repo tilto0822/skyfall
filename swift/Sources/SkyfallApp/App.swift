@@ -1101,6 +1101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Session plumbing.
     private var session: SkyfallSession?
     private var driver: (any SessionDriver)?
+    private var onlinePlannerTask: Task<Void, Never>?
     private var eventTask: Task<Void, Never>?
     private var tickTimer: Timer?
     private var subscriptions: [AnyCancellable] = []
@@ -1178,6 +1179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.onThresholdChange = { [weak self] value in
             if let real = self?.driver as? RealSession { real.threshold = value }
         }
+        settings.onOnlinePlannerChange = { [weak self] in self?.applyOnlinePlanner() }
         // The keyboard stays in Settings.
         settings.onMicToggle = { [weak self] value in self?.setMicEnabled(value, fromBar: false) }
         settings.onConfirmationPreferencesChange = { [weak self] confirmApps, confirmRoutine in
@@ -1349,6 +1351,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The keychain may ask the person first, so it is read off the main thread.
+    private func applyOnlinePlanner() {
+        guard let real = driver as? RealSession else { return }
+        let settings = settings.onlinePlanner
+        onlinePlannerTask?.cancel()
+        // Turning it off counts at once.
+        real.cloudPlanner = nil
+        guard settings.enabled else { return }
+        onlinePlannerTask = Task { [weak real] in
+            let planner = await Task.detached { settings.planner { OnlinePlannerKey().read() } }.value
+            if !Task.isCancelled { real?.cloudPlanner = planner }
+        }
+    }
+
     private func startSession(demo: Bool) {
         (driver as? RealSession)?.stopAgentTask()
         eventTask?.cancel()
@@ -1398,6 +1414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         session = newSession
         driver = newDriver
         installHoldToTalkHotKey(enabled: settings.holdToTalk)
+        applyOnlinePlanner()
         var initialSnapshot = SessionSnapshot()
         // The scripted demo simulates a live microphone so the waveform moves;
         // the real session starts muted until the voice engine reports in.

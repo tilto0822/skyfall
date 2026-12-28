@@ -491,3 +491,17 @@
 "shortcuts.control" = "⌃Space";
 "shortcuts.controlShift" = "⌃⇧Space";
 "shortcuts.unavailable" = "Skyfall: the shortcut for typing a request is not available";
+
+/* OnlinePlanner */
+"online.check" = "Check";
+"online.detail" = "While this is on, your requests and what is in the window you work in (names of controls, text in fields, and sometimes a picture) are sent to OpenRouter and the company that runs the model. Only companies that say they don't train on it are used. With Claude models they may keep it for a while; with others they say they keep nothing. Password fields, password apps, your voice and the steps of coding agents are never sent. This Mac plans the same step to compare, takes over when the model can't be reached, and still asks you before risky steps.";
+"online.key" = "OpenRouter API key";
+"online.key.failed" = "The keychain could not save or read the key.";
+"online.key.good" = "OpenRouter accepts the key.";
+"online.key.missing" = "Without a key everything is still planned on this Mac.";
+"online.key.save" = "Save";
+"online.key.saved" = "In your keychain";
+"online.model" = "Model";
+"online.title" = "Online planner";
+"online.use" = "Plan steps with an online model";
+"online.use.detail" = "Better with other languages and longer requests. Needs your own OpenRouter key.";

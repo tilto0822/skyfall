@@ -10,6 +10,7 @@ import SkyfallSession
 //
 //   SkyfallApp                 live (RealSession)
 //   SkyfallApp --mcp           relay between a coding agent (stdio) and the app
+//   SkyfallApp --save-openrouter-key  keep the key given on stdin, and exit
 //   SkyfallApp --demo          scripted timeline (DemoSession)
 //   SkyfallApp --snapshots     render bench/gui/*.png and exit
 //   SkyfallApp --onboarding-snapshots render each step in both appearances
@@ -31,6 +32,7 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 // Started by a coding agent: pass its calls on to the running app. No window,
 // no Dock icon, and nothing but the protocol on stdout.
 if arguments.first == "--mcp" { AgentRelay.run() }
+if arguments.first == "--save-openrouter-key" { OnlinePlannerKey.saveFromInput() }
 
 let l10n = L10n.resolved()
 var demoMode = false

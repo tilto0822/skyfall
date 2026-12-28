@@ -491,3 +491,17 @@
 "shortcuts.control" = "⌃Space";
 "shortcuts.controlShift" = "⌃⇧Space";
 "shortcuts.unavailable" = "Skyfall: 요청 입력 단축키를 사용할 수 없습니다";
+
+/* OnlinePlanner */
+"online.check" = "확인";
+"online.detail" = "이 기능을 켜면 요청과 작업 중인 창의 내용(컨트롤 이름, 입력란의 텍스트, 때로는 이미지)이 OpenRouter와 모델을 운영하는 회사로 전송됩니다. 이 데이터로 학습하지 않는다고 밝힌 회사만 사용합니다. Claude 모델을 쓰면 회사가 데이터를 한동안 보관할 수 있고, 다른 모델의 회사는 아무것도 보관하지 않는다고 밝히고 있습니다. 암호 입력란, 암호 앱, 음성, 코딩 에이전트의 단계는 절대 전송하지 않습니다. 이 Mac도 같은 단계를 계획해 비교하고, 모델에 연결할 수 없으면 대신 처리하며, 위험한 단계는 지금처럼 먼저 물어봅니다.";
+"online.key" = "OpenRouter API 키";
+"online.key.failed" = "키체인에서 키를 저장하거나 읽을 수 없습니다.";
+"online.key.good" = "OpenRouter에서 사용할 수 있는 키입니다.";
+"online.key.missing" = "키가 없으면 모든 단계를 지금처럼 이 Mac에서 계획합니다.";
+"online.key.save" = "저장";
+"online.key.saved" = "키체인에 저장됨";
+"online.model" = "모델";
+"online.title" = "온라인 계획";
+"online.use" = "온라인 모델로 단계 계획하기";
+"online.use.detail" = "영어가 아닌 언어와 긴 요청을 더 잘 처리합니다. 본인의 OpenRouter 키가 필요합니다.";

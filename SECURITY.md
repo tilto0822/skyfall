@@ -1,7 +1,8 @@
 # Security
 
 Skyfall's security story is a boundary, not a service: one Mac, one model,
-and no network use except model downloads and update checks.
+and no network use except model downloads and update checks. The one
+exception is the online planner, which is off until the user turns it on.
 
 ## The local-only boundary
 
@@ -14,6 +15,26 @@ and no network use except model downloads and update checks.
 - **Nothing leaves the machine.** Screen frames, prompts, transcripts and
   action logs stay on the Mac. The app never appears in its own screen
   captures (both panels are `.sharingType .none`).
+
+## The online planner (opt-in)
+
+With the online planner on (Settings › Models, off by default) the boundary
+above does not hold for planning. For each step the request, the steps done,
+the names of controls, menu commands and the text in fields of the window in
+front, and sometimes a picture of it, go to `openrouter.ai` over HTTPS and
+from there to a model provider. Skyfall asks OpenRouter only for providers
+that do not train on requests (`data_collection: deny`) and that keep nothing
+(`zdr`). With Claude models (`anthropic/…`) the second is not asked, since the
+fastest providers may keep requests for a while. These are promises of the
+providers, not something Skyfall can check.
+
+- Password fields are not read. Nothing is sent while a password app is in
+  front or a system password prompt shows, nor for the steps of agents.
+- The API key is kept in the login keychain and is never logged.
+- The answer is untrusted, since text on the screen may have shaped it. It is
+  limited to the usual actions and passes the same gates as a local plan. It
+  cannot approve a step; text or address details that the request did not
+  contain need the user's yes.
 
 ## Permissions
 
