@@ -50,6 +50,8 @@ public struct CloudGoal: Sendable {
     /// What the last step brought to the screen, and what it took away.
     public var appeared: [String] = []
     public var gone: [String] = []
+    /// Lists that were on screen from their first item to their last.
+    public var walked: [ScrollArea] = []
     /// Facts the model noted on earlier screens.
     public var notes: [String] = []
     /// What to tell the model about a step it chose again.
@@ -365,7 +367,7 @@ func cloudPrompt(_ goal: CloudGoal, _ screen: CloudScreen, suggestions: [String]
     lines.append("\nControls:")
     lines += screen.elements.enumerated().map { cloudLine($0.offset, $0.element, holds: screen.fieldTexts[$0.offset]) }
     if screen.elements.isEmpty { lines.append("(none with a name)") }
-    lines += cloudLists(screen.elements)
+    lines += cloudLists(screen.elements, walked: goal.walked)
     if !screen.menus.isEmpty {
         lines.append("\nMenu commands:")
         lines += screen.menus.enumerated().map { "\(screen.elements.count + $0.offset) \($0.element.shownName)" }
@@ -401,7 +403,7 @@ func cloudPrompt(_ goal: CloudGoal, _ screen: CloudScreen, suggestions: [String]
 
 /// The lists with more in them than shows: "goes on below" is easy to miss
 /// as a remark on every row.
-private func cloudLists(_ elements: [Element]) -> [String] {
+private func cloudLists(_ elements: [Element], walked: [ScrollArea]) -> [String] {
     var lists: [(area: ScrollArea, numbers: [Int])] = []
     for (number, element) in elements.enumerated() {
         guard let area = element.area, area.above || area.below else { continue }
@@ -413,6 +415,10 @@ private func cloudLists(_ elements: [Element]) -> [String] {
     }
     return lists.prefix(6).map { area, numbers in
         let ways = [area.above ? "up" : nil, area.below ? "down" : nil].compactMap { $0 }.joined(separator: " and ")
+        if walked.contains(where: area.isSamePlace) {
+            return "You have seen all of the list with \(numbers[0]) to \(numbers.last!), from its top to its end. Scroll \(ways) "
+                + "only to get back to an item you saw. If what you need was not in it, look elsewhere, or choose cannot."
+        }
         return "The list with \(numbers[0]) to \(numbers.last!) has more items out of view: scroll \(ways) to see them."
     }
 }

@@ -30,6 +30,11 @@ public struct ScrollArea: Sendable, Equatable {
         (self.x, self.y, self.width, self.height) = (x, y, width, height)
         (self.above, self.below) = (above, below)
     }
+
+    /// The same list, wherever it is scrolled to.
+    public func isSamePlace(as other: ScrollArea) -> Bool {
+        x == other.x && y == other.y && width == other.width && height == other.height
+    }
 }
 
 /// One accessibility-tree element, as the model prompt and the cascade use it.

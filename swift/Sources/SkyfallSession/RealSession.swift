@@ -128,6 +128,9 @@ final class ActiveRequest: @unchecked Sendable {
     var clickedRoles: [String: String] = [:]
     /// The controls at the last step planned online.
     var cloudSeen: (pid: Int32, names: [String])?
+    /// Which ends of the lists on screen were seen, since something other
+    /// than scrolling changed them.
+    var cloudLists: [(area: ScrollArea, top: Bool, end: Bool)] = []
     /// The question this request answers by choosing a control.
     let choice: PendingChoice?
     /// Where the mouse was when this was asked; nil when it does not matter.
@@ -4699,6 +4702,17 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 goal.gone = seen.names.filter { !names.contains($0) }
                 goal.appeared = names.filter { !seen.names.contains($0) }
             }
+            let scrolled = history.last?.hasPrefix("scroll ") == true
+            if active.cloudSeen?.pid != screen.target.pid || (!scrolled && !(goal.gone.isEmpty && goal.appeared.isEmpty)) {
+                active.cloudLists = []
+            }
+            for area in shown.elements.compactMap(\.area) {
+                let index = active.cloudLists.firstIndex { $0.area.isSamePlace(as: area) } ?? active.cloudLists.endIndex
+                if index == active.cloudLists.endIndex { active.cloudLists.append((area, false, false)) }
+                if !area.above { active.cloudLists[index].top = true }
+                if !area.below { active.cloudLists[index].end = true }
+            }
+            goal.walked = active.cloudLists.filter { $0.top && $0.end }.map(\.area)
             active.cloudSeen = (screen.target.pid, names)
         }
         var report = CloudStepReport()

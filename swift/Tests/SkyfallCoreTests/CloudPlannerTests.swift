@@ -78,6 +78,18 @@ import Testing
         #expect(text.contains("A: a") && text.contains("B: b"))
     }
 
+    @Test("A list seen from top to end is not offered for more scrolling")
+    func walkedLists() {
+        var row = control("Printers", "AXRow")
+        row.area = ScrollArea(x: 0, y: 0, width: 200, height: 400, above: true, below: false)
+        let screen = CloudScreen(appName: "Settings", elements: [row])
+        var goal = CloudGoal(request: "open Game Center")
+        #expect(cloudPrompt(goal, screen, suggestions: [], canLook: true).contains("more items out of view: scroll up"))
+        goal.walked = [ScrollArea(x: 0, y: 0, width: 200, height: 400, above: false, below: true)]
+        let text = cloudPrompt(goal, screen, suggestions: [], canLook: true)
+        #expect(text.contains("You have seen all of the list") && !text.contains("more items out of view"))
+    }
+
     @Test("Each answer becomes an action of the usual vocabulary")
     func reading() throws {
         let choices = [control("Send"), control("Name", "AXTextField")]
