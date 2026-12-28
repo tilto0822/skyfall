@@ -135,6 +135,7 @@ struct TaskResult {
     var ms: Double
     var trace: [String]
     var calls: [ModelCall]
+    var cloudSteps: [CloudStepReport]
 
     var missed: String? { reached < task.steps.count ? task.steps[reached].name : nil }
 
@@ -149,6 +150,7 @@ struct TaskResult {
             ("unasked_changes", .array(stray.map { .string($0) })),
             ("ms", .number(ms.rounded())),
             ("trace", .array(trace.map { .string($0) })),
+            ("online_steps", .array(cloudSteps.map { .string($0.line) })),
             ("model_calls", .array(calls.map {
                 .object([
                     ("kind", .string($0.kind)), ("asked", .string($0.asked)),
@@ -157,6 +159,14 @@ struct TaskResult {
             })),
         ])
     }
+}
+
+/// The steps planned online during one task.
+final class CloudSteps: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [CloudStepReport] = []
+    var all: [CloudStepReport] { lock.withLock { stored } }
+    func add(_ step: CloudStepReport) { lock.withLock { stored.append(step) } }
 }
 
 /// How the session said the request ended.
@@ -202,6 +212,10 @@ public struct TaskBenchArgs {
     public var out: URL?
     /// Run each task as if another request had just been made.
     public var afterAnother: Bool
+    /// Plan the steps with this online model as well.
+    public var cloud: CloudSettings?
+    /// Compare its answers with those of the model on this Mac.
+    public var compares = true
 
     public init(
         split: String? = nil, only: String? = nil, verbose: Bool = false, out: URL? = nil, afterAnother: Bool = false
@@ -234,7 +248,8 @@ func requestBefore(_ task: SimTask) -> FollowUpContext? {
 }
 
 func runTask(
-    _ task: SimTask, model: RecordingModel, scratch: URL, timeoutMs: Double = 45_000, after previous: FollowUpContext? = nil
+    _ task: SimTask, model: RecordingModel, scratch: URL, timeoutMs: Double = 45_000, after previous: FollowUpContext? = nil,
+    cloud: CloudPlanner? = nil, compares: Bool = true
 ) async throws -> TaskResult {
     let world = simulatedMac(for: task)
     let tap = InjectedEventTap()
@@ -244,12 +259,17 @@ func runTask(
         actionLog: ActionLog(directory: scratch)
     )
     driver.modelOverride = model
+    driver.cloudPlanner = cloud
+    driver.comparesCloudSteps = compares
+    let steps = CloudSteps()
+    driver.cloudStepReported = { steps.add($0) }
     driver.previousRequestOverride = previous
     driver.eventPosterOverride = world
     driver.eventTapOverride = tap
     driver.screenProbeOverride = world
     driver.menuCommandsProvider = { [world] _ in world.menuCommands() }
     driver.menuChooser = { [world] in world.choose($0) }
+    driver.fieldTextsProvider = { [world] in world.fieldTexts($0) }
     driver.focusedFieldProvider = { [world] in world.focusedField() }
     driver.liveFrontAppProvider = { [world] in (world.front.pid, world.front.name) }
     // The simulated apps answer at once: no need for the real waits.
@@ -335,7 +355,7 @@ func runTask(
             ),
             reached: goal ? task.steps.count : min(reached, max(0, task.steps.count - 1)),
             report: report.text, confirmations: confirmations, stray: stray, ms: ms,
-            trace: world.trace, calls: model.takeCalls()
+            trace: world.trace, calls: model.takeCalls(), cloudSteps: steps.all
         )
     }
 }
@@ -358,10 +378,13 @@ public func benchTasks(_ args: TaskBenchArgs) async throws {
     ))
     _ = try model.ensureReady()
 
+    let cloud = args.cloud.map { CloudPlanner($0) }
+    cloud?.warmUp()
     var results: [TaskResult] = []
     for task in tasks {
         let result = try await runTask(
-            task, model: model, scratch: scratch, after: args.afterAnother ? requestBefore(task) : nil
+            task, model: model, scratch: scratch, after: args.afterAnother ? requestBefore(task) : nil,
+            cloud: cloud, compares: args.compares
         )
         results.append(result)
         let progress = task.steps.isEmpty ? "-" : "\(result.reached)/\(task.steps.count)"
@@ -373,7 +396,8 @@ public func benchTasks(_ args: TaskBenchArgs) async throws {
         if args.verbose, result.verdict != .pass, !["heldout", "fresh"].contains(task.split) {
             print("    \"\(task.request)\"")
             for line in result.trace { print("    | \(line)") }
-            for call in result.calls { print("    ? \(call.kind) \"\(call.asked.suffix(70))\" -> \(call.reply)") }
+            for step in result.cloudSteps { print("    @ \(step.line)") }
+            for call in result.calls where args.cloud == nil { print("    ? \(call.kind) \"\(call.asked.suffix(70))\" -> \(call.reply)") }
         }
     }
 
@@ -391,6 +415,17 @@ public func benchTasks(_ args: TaskBenchArgs) async throws {
         let part = results.filter { $0.task.needs.contains(need) }
         print("  \(need): \(part.filter { $0.verdict == .pass }.count)/\(part.count)")
     }
+    let steps = results.flatMap(\.cloudSteps)
+    if !steps.isEmpty {
+        let times = steps.map(\.totalMs).sorted()
+        func at(_ share: Double) -> Int { Int(times[min(times.count - 1, Int(Double(times.count) * share))]) }
+        print("online: \(steps.count) steps, \(at(0.5)) ms median, \(at(0.9)) ms p90, \(at(1)) ms longest, "
+            + "\(times.count { $0 > 1500 }) over 1.5 s")
+        print("  " + CloudStepReport.Outcome.allCases.map { outcome in
+            "\(outcome.rawValue) \(steps.count { $0.outcome == outcome })"
+        }.joined(separator: ", "))
+    }
+    print("confirmations nobody needed: \(results.filter { !$0.task.confirms }.map(\.confirmations).reduce(0, +))")
     let longest = results.flatMap(\.calls).max { $0.promptChars < $1.promptChars }
     if let longest { print("longest text prompt: \(longest.promptChars) characters (\(longest.kind))") }
 

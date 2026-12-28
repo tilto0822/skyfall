@@ -247,6 +247,15 @@ struct BenchTasks: AsyncParsableCommand {
     @Flag(name: .long, help: "Run every task right after another request, as in a real session.")
     var afterAnother = false
 
+    @Option(name: .long, help: "local, online (the online model alone) or checked (compared with this Mac). Online needs OPENROUTER_API_KEY.")
+    var planner = "local"
+
+    @Option(name: .long, help: "The online model, by its OpenRouter id.")
+    var onlineModel = CloudSettings.defaultModel
+
+    @Option(name: .long, help: "How much the online model thinks: none, low, medium...")
+    var onlineEffort: String?
+
     @Flag(name: .long, help: "Print the steps and model calls of every task that did not pass.")
     var verbose = false
 
@@ -254,10 +263,19 @@ struct BenchTasks: AsyncParsableCommand {
     var out: String?
 
     func run() async throws {
-        try await benchTasks(TaskBenchArgs(
+        var args = TaskBenchArgs(
             split: split, only: only, verbose: verbose, out: out.map { URL(fileURLWithPath: $0) },
             afterAnother: afterAnother
-        ))
+        )
+        if planner != "local" {
+            guard ["online", "checked"].contains(planner) else { throw ValidationError("unknown planner \(planner)") }
+            guard let key = ProcessInfo.processInfo.environment["OPENROUTER_API_KEY"], !key.isEmpty else {
+                throw ValidationError("set OPENROUTER_API_KEY")
+            }
+            args.cloud = CloudSettings(apiKey: key, model: onlineModel, effort: onlineEffort)
+            args.compares = planner == "checked"
+        }
+        try await benchTasks(args)
     }
 }
 

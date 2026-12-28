@@ -300,6 +300,21 @@ final class SimWorld: LiveScreenProbe, InputPosting, @unchecked Sendable {
         }
     }
 
+    /// What the fields hold that `freshTree` lists.
+    func fieldTexts(_ elements: [Element]) -> [Int: String] {
+        withLock {
+            let app = apps[frontIndex]
+            let nodes = app.nodes().filter { $0.role == "AXTextField" || $0.role == "AXTextArea" }
+            var texts: [Int: String] = [:]
+            for (index, element) in elements.enumerated() {
+                guard let node = nodes.first(where: { $0.frame.minX == element.x && $0.frame.minY == element.y })
+                else { continue }
+                texts[index] = app.values[node.id] ?? ""
+            }
+            return texts
+        }
+    }
+
     func focusedField() -> FocusedField? {
         withLock {
             let app = apps[frontIndex]
